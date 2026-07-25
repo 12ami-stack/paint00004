@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>手ブレ補正付き・滑らか追いかけ描画</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #1a1a1a;
+            color: #ffffff;
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            user-select: none;
+        }
+        canvas {
+            background-color: #111;
+            border: 2px solid #444;
+            border-radius: 8px;
+            cursor: crosshair;
+        }
+        .info { color: #aaa; font-size: 14px; margin-bottom: 10px; }
+        .controls { margin-top: 10px; display: flex; gap: 15px; align-items: center; }
+    </style>
+</head>
+<body>
+
+    <h1>手ブレ補正・滑らか追いかけ描画</h1>
+    <p class="info">紫色の補正線が滑らかに追いかけます。</p>
+    <canvas id="canvas" width="600" height="600"></canvas>
+    
+    <div class="controls">
+        <label for="smoothness">補正の強さ（滑らかさ）: </label>
+        <input type="range" id="smoothness" min="1" max="20" value="8">
+        <span id="smooth-val">8</span>
+    </div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const smoothSlider = document.getElementById('smoothness');
+const smoothVal = document.getElementById('smooth-val');
+
+let isDrawing = false;
+let rawPoints = [];      // マウスが通った生のガタガタ座標
+let smoothedPoints = []; // 補正をかけてきれいになった座標
+let playbackIndex = 0;
+let isPlaying = false;
+
+canvas.addEventListener('mousedown', (e) => {
+    isDrawing = true;
+    isPlaying = false;
+    rawPoints = [];
+    smoothedPoints = [];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    addRawPoint(e);
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (!isDrawing) return;
+    addRawPoint(e);
+    
+    // 描いている最中は、生のガタガタの線を「薄いグレー」でリアルタイム表示
+    drawRawLines();
+});
+
+canvas.addEventListener('mouseup', () => {
+    if (!isDrawing) return;
+    isDrawing = false;
+    
+    // マウスを離した瞬間に、生の軌跡を滑らかに変換（簡略化・平滑化）
+    applySmoothing();
+    startPlayback();
+});
+
+function addRawPoint(e) {
+    const rect = canvas.getBoundingClientRect();
+    rawPoints.push({
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+    });
+}
+
+function drawRawLines() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < rawPoints.length; i++) {
+        ctx.lineTo(rawPoints[i].x, rawPoints[i].y);
+    }
+    ctx.stroke();
+}
+
+// --- 軌跡を簡略化・平滑化（スムージング）する処理 ---
+function applySmoothing() {
+    const k = parseInt(smoothSlider.value); // 前後何個の点を平均するか
+    smoothVal.textContent = k;
+
+    for (let i = 0; i < rawPoints.length; i++) {
+        let sumX = 0;
+        let sumY = 0;
+        let count = 0;
+
+        // 自分の前後の点の座標を合計する
+        for (let j = -k; j <= k; j++) {
+            const idx = i + j;
+            if (idx >= 0 && idx < rawPoints.length) {
+                sumX += rawPoints[idx].x;
+                sumY += rawPoints[idx].y;
+                count++;
+            }
+        }
+        // 平均値を「きれいな点」として採用（細かいブレが消える）
+        smoothedPoints.push({
+            x: sumX / count,
+            y: sumY / count
+        });
+    }
+}
+
+// --- きれいになった線を追いかけ再生 ---
+function startPlayback() {
+    isPlaying = true;
+    playbackIndex = 0;
+    animate();
+}
+
+function animate() {
+    if (!isPlaying) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 1. 元のガタガタの生データを薄い赤で一瞬見せる（比較用）
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(255, 0, 0, 0.15)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < rawPoints.length; i++) {
+        ctx.lineTo(rawPoints[i].x, rawPoints[i].y);
+    }
+    ctx.stroke();
+
+    // 2. 補正された「きれいな線」を徐々に引いていく
+    ctx.beginPath();
+    ctx.strokeStyle = '#c77dff';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i <= playbackIndex; i++) {
+        ctx.lineTo(smoothedPoints[i].x, smoothedPoints[i].y);
+    }
+    ctx.stroke();
+
+    playbackIndex++;
+
+    if (playbackIndex >= smoothedPoints.length) {
+        playbackIndex = 0;
+    }
+
+    requestAnimationFrame(animate);
+}
+</script>
+</body>
+</html>
